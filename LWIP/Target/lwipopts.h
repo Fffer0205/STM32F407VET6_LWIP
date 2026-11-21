@@ -73,6 +73,8 @@
 #define LWIP_SOCKET 0
 /*----- Value in opt.h for RECV_BUFSIZE_DEFAULT: INT_MAX -----*/
 #define RECV_BUFSIZE_DEFAULT 2000000000
+/*----- Default Value for LWIP_HTTPD: 0 ---*/
+#define LWIP_HTTPD 1
 /*----- Value in opt.h for LWIP_STATS: 1 -----*/
 #define LWIP_STATS 0
 /*----- Value in opt.h for CHECKSUM_GEN_IP: 1 -----*/
@@ -97,6 +99,33 @@
 #define CHECKSUM_CHECK_ICMP6 0
 /*-----------------------------------------------------------------------------*/
 /* USER CODE BEGIN 1 */
+
+/* HTTPD：使用应用程序目录下的自定义文件系统（LWIP/App/fsdata_custom.c）。
+ * lwIP 的 fs.c 通过 #include HTTPD_FSDATA_FILE 包含该文件，不需要单独编译。 */
+#ifndef HTTPD_USE_CUSTOM_FSDATA
+#define HTTPD_USE_CUSTOM_FSDATA 1
+#endif
+
+/* 开启 CGI，网页按钮通过 GET 参数（如 /led?state=toggle）控制外设 */
+#ifndef LWIP_HTTPD_CGI
+#define LWIP_HTTPD_CGI 1
+#endif
+
+/* 开启 SSI，网页中的 <!--#led--> 会被替换成当前 LED 状态 */
+#ifndef LWIP_HTTPD_SSI
+#define LWIP_HTTPD_SSI 1
+#endif
+
+/* HTTP 服务需要比纯 TCP 收发更大的内存窗口（参考 ST 官方 HTTP Server 例程） */
+#define MEM_SIZE                        (10 * 1024)
+#define TCP_MSS                         (1500 - 40)
+#define TCP_SND_BUF                     (4 * TCP_MSS)
+#define MEMP_NUM_TCP_PCB                10
+
+/* 让 httpd 把静态文件数据先拷贝到 RAM 再交给 TCP 发送。
+ * 默认情况下（值为 0）lwIP 直接把 flash 里的 fsdata 地址交给 ETH DMA，
+ * 实测会在 TX DMA 上触发致命总线错误（FBES），导致发送永久停摆。 */
+#define HTTP_IS_DATA_VOLATILE(hs)       TCP_WRITE_FLAG_COPY
 
 /* USER CODE END 1 */
 

@@ -57,6 +57,9 @@
 "04_stm32f407vet6_lwip\slipif.o"
 "04_stm32f407vet6_lwip\zepif.o"
 "04_stm32f407vet6_lwip\ecp.o"
+"04_stm32f407vet6_lwip\httpd.o"
+"04_stm32f407vet6_lwip\fs.o"
+"04_stm32f407vet6_lwip\fsdata.o"
 "04_stm32f407vet6_lwip\api_lib.o"
 "04_stm32f407vet6_lwip\api_msg.o"
 "04_stm32f407vet6_lwip\err.o"
@@ -107,6 +110,7 @@
 "04_stm32f407vet6_lwip\tcpclient.o"
 "04_stm32f407vet6_lwip\tcpserver.o"
 "04_stm32f407vet6_lwip\tcpcommon.o"
+"04_stm32f407vet6_lwip\httpdapp.o"
 --library_type=microlib --strict --scatter "04_STM32F407VET6_LWIP\04_STM32F407VET6_LWIP.sct"
 --summary_stderr --info summarysizes --map --load_addr_map_info --xref --callgraph --symbols
 --info sizes --info totals --info unused --info veneers

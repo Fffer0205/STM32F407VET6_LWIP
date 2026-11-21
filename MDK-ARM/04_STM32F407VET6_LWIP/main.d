@@ -81,3 +81,5 @@
 04_stm32f407vet6_lwip\main.o: ../Middlewares/Third_Party/LwIP/src/include/lwip/icmp.h
 04_stm32f407vet6_lwip\main.o: ../Middlewares/Third_Party/LwIP/src/include/lwip/prot/icmp.h
 04_stm32f407vet6_lwip\main.o: ../BSP/tcp/TcpServer.h
+04_stm32f407vet6_lwip\main.o: ../BSP/web/HttpdApp.h
+04_stm32f407vet6_lwip\main.o: ../Drivers/BSP/Components/lan8742/lan8742.h

@@ -26,6 +26,8 @@
 /* USER CODE BEGIN Includes */
 #include "TcpClient.h"
 #include "TcpServer.h"
+#include "HttpdApp.h"
+#include "lan8742.h"
 #include <stdio.h>
 /* USER CODE END Includes */
 
@@ -47,9 +49,34 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
-static uint32_t g_led_timer = 0;
 static uint32_t g_hex_send_timer = 0;
 static int g_hex_count = 0;
+
+/* ====== 网络诊断（ping 不通时用，定位完可以把这段删掉） ====== */
+extern struct netif gnetif;                 /* lwip.c */
+extern ETH_HandleTypeDef heth;              /* ethernetif.c */
+extern lan8742_Object_t LAN8742;            /* ethernetif.c */
+extern volatile uint32_t g_eth_rx_frames;   /* ethernetif.c：收到的以太网帧数 */
+extern volatile uint32_t g_eth_tx_frames;   /* ethernetif.c：成功发出的帧数 */
+extern volatile uint32_t g_eth_tx_err;      /* ethernetif.c：发送失败的次数 */
+extern volatile uint32_t g_eth_tx_err_timeout;
+extern volatile uint32_t g_eth_tx_err_busy;
+extern volatile uint32_t g_eth_tx_err_dma;
+extern volatile uint32_t g_eth_tx_err_other;
+extern volatile uint32_t g_eth_tx_first_ec;
+extern volatile uint32_t g_eth_tx_first_nbuf;
+extern volatile uint32_t g_eth_tx_first_addr[ETH_TX_DESC_CNT];
+extern volatile uint32_t g_eth_tx_first_len[ETH_TX_DESC_CNT];
+extern volatile uint32_t g_eth_tx_last_ec;
+extern volatile uint32_t g_eth_tx_last_nbuf;
+extern volatile uint32_t g_eth_tx_last_addr[ETH_TX_DESC_CNT];
+extern volatile uint32_t g_eth_tx_last_len[ETH_TX_DESC_CNT];
+extern volatile uint32_t g_eth_tx_ok_nbuf;
+extern volatile uint32_t g_eth_tx_ok_addr[ETH_TX_DESC_CNT];
+extern volatile uint32_t g_eth_tx_ok_len[ETH_TX_DESC_CNT];
+extern ETH_DMADescTypeDef DMARxDscrTab[ETH_RX_DESC_CNT]; /* ethernetif.c：RX DMA 描述符 */
+
+static uint32_t g_net_dbg_timer = 0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -73,6 +100,53 @@ static void on_server_rx(int slot, const uint8_t *data, uint16_t len)
 {
     (void)data;
     printf("Main: server RX cb slot=%d len=%u\r\n", slot, len);
+}
+
+/* 网络状态摘要：正常时每 5 秒一行；发送失败时才额外打印细节。
+ *   link=0                    -> 物理链路没起来（PHY/时钟/网线）
+ *   link=1, rx 不增长          -> 帧没进 MCU（RX 通路/DMA）
+ *   rx 增长, tx 不增长          -> 收到了但没回（lwIP 处理/发送通路）
+ *   err 增长                   -> ETH DMA 发不出去，看下一行细节
+ * 注意：读 DMASR 会清掉 RU/OVR/RBUS/FBES 等锁存位，所以只低频读。
+ */
+static void net_debug_print(void)
+{
+    static uint32_t s_last_tx_err = 0;
+
+    uint32_t own_mask = 0;
+    for (uint32_t i = 0; i < ETH_RX_DESC_CNT; i++) {
+      if ((DMARxDscrTab[i].DESC0 & ETH_DMARXDESC_OWN) == 0U) {
+        own_mask |= (1UL << i);
+      }
+    }
+
+    printf("[NET] link=%d ip=%s rx=%lu tx=%lu err=%lu DMASR=0x%08lX own=0x%lX\r\n",
+           netif_is_link_up(&gnetif), ip4addr_ntoa(netif_ip4_addr(&gnetif)),
+           (unsigned long)g_eth_rx_frames, (unsigned long)g_eth_tx_frames,
+           (unsigned long)g_eth_tx_err,
+           (unsigned long)ETH->DMASR, (unsigned long)own_mask);
+
+    /* 只在失败次数变化时打印细节，正常时保持安静 */
+    if (g_eth_tx_err != s_last_tx_err) {
+      s_last_tx_err = g_eth_tx_err;
+
+      /* tmo=等 DMA 完成超时  busy=描述符仍被 DMA 占用  dma=致命总线错误 */
+      printf("[NET] txerr: tmo=%lu busy=%lu dma=%lu oth=%lu gstate=%lu\r\n",
+             (unsigned long)g_eth_tx_err_timeout,
+             (unsigned long)g_eth_tx_err_busy,
+             (unsigned long)g_eth_tx_err_dma,
+             (unsigned long)g_eth_tx_err_other,
+             (unsigned long)heth.gState);
+      /* 第一次/最后一次失败帧的缓冲区：地址落在 0x0800xxxx(flash) 或 0x1000xxxx(CCM) 要警惕 */
+      printf("[NET] txfirst: ec=0x%lX nbuf=%lu [%08lX/%lu] [%08lX/%lu]\r\n",
+             (unsigned long)g_eth_tx_first_ec, (unsigned long)g_eth_tx_first_nbuf,
+             (unsigned long)g_eth_tx_first_addr[0], (unsigned long)g_eth_tx_first_len[0],
+             (unsigned long)g_eth_tx_first_addr[1], (unsigned long)g_eth_tx_first_len[1]);
+      printf("[NET] txlast : ec=0x%lX nbuf=%lu [%08lX/%lu] [%08lX/%lu]\r\n",
+             (unsigned long)g_eth_tx_last_ec, (unsigned long)g_eth_tx_last_nbuf,
+             (unsigned long)g_eth_tx_last_addr[0], (unsigned long)g_eth_tx_last_len[0],
+             (unsigned long)g_eth_tx_last_addr[1], (unsigned long)g_eth_tx_last_len[1]);
+    }
 }
 
 /* USER CODE END 0 */
@@ -115,6 +189,9 @@ int main(void)
   printf("  IP: %s\r\n", ip4addr_ntoa(netif_ip4_addr(&gnetif)));
   printf("========================================\r\n\r\n");
 
+  /* HTTP 服务器：访问 http://<IP>/ 打开网页，/led?state=toggle 控制 LED */
+  httpd_app_init();
+
   tcp_server_init();
   tcp_server_set_rx_callback(on_server_rx);
 
@@ -136,10 +213,13 @@ int main(void)
 
     uint32_t now = HAL_GetTick();
 
-    if (now - g_led_timer >= 500) {
-      g_led_timer = now;
-      HAL_GPIO_TogglePin(LED_GPIO_Port, LED_Pin);
+    /* 每 5 秒打印一次网络状态摘要 */
+    if (now - g_net_dbg_timer >= 5000) {
+      g_net_dbg_timer = now;
+      net_debug_print();
     }
+
+    /* LED 交给网页控制（HttpdApp.c），这里不再自动闪烁 */
 
     if (now - g_hex_send_timer >= 2000) {
       g_hex_send_timer = now;

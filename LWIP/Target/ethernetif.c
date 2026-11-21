@@ -97,7 +97,29 @@ ETH_DMADescTypeDef  DMARxDscrTab[ETH_RX_DESC_CNT]; /* Ethernet Rx DMA Descriptor
 ETH_DMADescTypeDef  DMATxDscrTab[ETH_TX_DESC_CNT]; /* Ethernet Tx DMA Descriptors */
 
 /* USER CODE BEGIN 2 */
-
+/* 网络诊断计数器（main.c 的 net_debug_print() 会打印它们） */
+volatile uint32_t g_eth_rx_frames = 0;   /* 收到的以太网帧数 */
+volatile uint32_t g_eth_tx_frames = 0;   /* 成功交给 ETH DMA 的帧数 */
+volatile uint32_t g_eth_tx_err    = 0;   /* 发送失败次数 */
+/* 发送失败分类，用于定位 HAL_ETH_Transmit() 失败的原因 */
+volatile uint32_t g_eth_tx_err_timeout = 0;
+volatile uint32_t g_eth_tx_err_busy    = 0;
+volatile uint32_t g_eth_tx_err_dma     = 0;
+volatile uint32_t g_eth_tx_err_other   = 0;
+/* 最后一次失败帧的细节：HAL 错误码 + 各缓冲区地址/长度 */
+volatile uint32_t g_eth_tx_last_ec     = 0;
+volatile uint32_t g_eth_tx_last_nbuf   = 0;
+volatile uint32_t g_eth_tx_last_addr[ETH_TX_DESC_CNT] = {0};
+volatile uint32_t g_eth_tx_last_len[ETH_TX_DESC_CNT]  = {0};
+/* 第一次失败帧的细节（通常是它触发了 DMA 致命错误，后面的都是后果） */
+volatile uint32_t g_eth_tx_first_ec    = 0;
+volatile uint32_t g_eth_tx_first_nbuf  = 0;
+volatile uint32_t g_eth_tx_first_addr[ETH_TX_DESC_CNT] = {0};
+volatile uint32_t g_eth_tx_first_len[ETH_TX_DESC_CNT]  = {0};
+/* 最近一次成功发送的帧的缓冲区信息，用来和失败帧对比 */
+volatile uint32_t g_eth_tx_ok_nbuf = 0;
+volatile uint32_t g_eth_tx_ok_addr[ETH_TX_DESC_CNT] = {0};
+volatile uint32_t g_eth_tx_ok_len[ETH_TX_DESC_CNT]  = {0};
 /* USER CODE END 2 */
 
 /* Global Ethernet handle */
@@ -278,7 +300,64 @@ static err_t low_level_output(struct netif *netif, struct pbuf *p)
   TxConfig.TxBuffer = Txbuffer;
   TxConfig.pData = p;
 
-  HAL_ETH_Transmit(&heth, &TxConfig, ETH_DMA_TRANSMIT_TIMEOUT);
+  /* 诊断用：清掉上次的累积错误码，这样本次调用产生的错误能被准确分类 */
+  heth.ErrorCode = HAL_ETH_ERROR_NONE;
+
+  HAL_StatusTypeDef tx_status = HAL_ETH_Transmit(&heth, &TxConfig, ETH_DMA_TRANSMIT_TIMEOUT);
+
+  if (tx_status == HAL_OK)
+  {
+    g_eth_tx_frames++;
+    g_eth_tx_ok_nbuf = i;
+    for (uint32_t k = 0U; (k < i) && (k < ETH_TX_DESC_CNT); k++)
+    {
+      g_eth_tx_ok_addr[k] = (uint32_t)Txbuffer[k].buffer;
+      g_eth_tx_ok_len[k]  = (uint32_t)Txbuffer[k].len;
+    }
+  }
+  else
+  {
+    uint32_t ec = heth.ErrorCode;
+
+    g_eth_tx_err++;
+    if ((ec & HAL_ETH_ERROR_TIMEOUT) != 0U)
+    {
+      g_eth_tx_err_timeout++;
+    }
+    else if ((ec & HAL_ETH_ERROR_BUSY) != 0U)
+    {
+      g_eth_tx_err_busy++;
+    }
+    else if ((ec & HAL_ETH_ERROR_DMA) != 0U)
+    {
+      g_eth_tx_err_dma++;
+    }
+    else
+    {
+      g_eth_tx_err_other++;   /* gState 不是 STARTED，或参数错误 */
+    }
+
+    /* 记录失败帧的缓冲区信息，用来定位 DMA 总线错误的触发帧 */
+    g_eth_tx_last_ec   = ec;
+    g_eth_tx_last_nbuf = i;
+    for (uint32_t k = 0U; (k < i) && (k < ETH_TX_DESC_CNT); k++)
+    {
+      g_eth_tx_last_addr[k] = (uint32_t)Txbuffer[k].buffer;
+      g_eth_tx_last_len[k]  = (uint32_t)Txbuffer[k].len;
+    }
+
+    /* 第一次失败才是触发者，单独保存 */
+    if (g_eth_tx_err == 1U)
+    {
+      g_eth_tx_first_ec   = ec;
+      g_eth_tx_first_nbuf = i;
+      for (uint32_t k = 0U; (k < i) && (k < ETH_TX_DESC_CNT); k++)
+      {
+        g_eth_tx_first_addr[k] = (uint32_t)Txbuffer[k].buffer;
+        g_eth_tx_first_len[k]  = (uint32_t)Txbuffer[k].len;
+      }
+    }
+  }
 
   return errval;
 }
@@ -298,6 +377,11 @@ static struct pbuf * low_level_input(struct netif *netif)
   if(RxAllocStatus == RX_ALLOC_OK)
   {
     HAL_ETH_ReadData(&heth, (void **)&p);
+  }
+
+  if (p != NULL)
+  {
+    g_eth_rx_frames++;
   }
 
   return p;

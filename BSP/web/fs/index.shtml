@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STM32F407 网页控制</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh;
+    display: flex; align-items: center; justify-content: center;
+    font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: #0f172a; color: #e2e8f0;
+  }
+  main {
+    width: min(92vw, 420px);
+    padding: 28px 24px 22px;
+    border-radius: 16px;
+    background: #1e293b;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, .45);
+  }
+  h1 { margin: 0 0 4px; font-size: 22px; }
+  .sub { margin: 0 0 20px; color: #94a3b8; font-size: 13px; }
+  .status {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 16px; margin-bottom: 18px;
+    border-radius: 10px; background: #0f172a;
+  }
+  .status .label { color: #94a3b8; font-size: 14px; }
+  .status .value { font-size: 20px; font-weight: 700; }
+  .on { color: #4ade80; }
+  .off { color: #94a3b8; }
+  .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  a.btn {
+    display: block; padding: 14px 10px; border-radius: 10px;
+    text-align: center; text-decoration: none;
+    font-size: 16px; font-weight: 600; color: #0f172a;
+    background: #38bdf8;
+  }
+  a.btn.toggle { background: #fbbf24; }
+  a.btn.refresh { background: #334155; color: #e2e8f0; grid-column: 1 / -1; }
+  a.btn:active { transform: scale(.98); }
+  .hint { margin: 18px 0 0; color: #64748b; font-size: 12px; line-height: 1.6; }
+</style>
+</head>
+<body>
+<main>
+  <h1>STM32F407 网页控制</h1>
+  <p class="sub">PB2 LED · 192.168.1.5</p>
+
+  <div class="status">
+    <span class="label">当前状态</span>
+    <span class="value"><!--#led--></span>
+  </div>
+
+  <div class="buttons">
+    <a class="btn" href="/led?state=1">开灯</a>
+    <a class="btn" href="/led?state=0">关灯</a>
+    <a class="btn toggle" href="/led?state=toggle">翻转</a>
+    <a class="btn refresh" href="/">刷新状态</a>
+  </div>
+
+  <p class="hint">ON / OFF 对应 PB2 引脚的高 / 低电平。若开发板 LED 为低电平点亮，实际亮灭方向相反。</p>
+</main>
+</body>
+</html>
