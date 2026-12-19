@@ -1,0 +1,23 @@
+# Keil MDK build output
+MDK-ARM/04_STM32F407VET6_LWIP/
+MDK-ARM/startup_stm32f407xx.lst
+MDK-ARM/*.uvguix.*
+MDK-ARM/*.uvopt.bak
+MDK-ARM/*.uvprojx.bak
+MDK-ARM/JLinkLog.txt
+
+# Misc build artifacts
+*.o
+*.d
+*.crf
+*.axf
+*.hex
+*.bin
+*.elf
+*.map
+*.lnp
+*.dep
+*.lst
+*.bak
+*.tmp
+*~
