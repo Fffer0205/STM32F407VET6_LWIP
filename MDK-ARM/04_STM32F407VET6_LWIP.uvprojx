@@ -5727,6 +5727,11 @@
               <FileType>1</FileType>
               <FilePath>..\BSP\led\BoardLed.c</FilePath>
             </File>
+            <File>
+              <FileName>Ws2812.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\BSP\led\Ws2812.c</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>

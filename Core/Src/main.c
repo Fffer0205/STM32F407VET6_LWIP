@@ -29,6 +29,7 @@
 #include "HttpdApp.h"
 #include "lan8742.h"
 #include "BoardLed.h"
+#include "Ws2812.h"
 #include <stdio.h>
 /* USER CODE END Includes */
 
@@ -79,10 +80,18 @@ extern ETH_DMADescTypeDef DMARxDscrTab[ETH_RX_DESC_CNT]; /* ethernetif.c：RX DM
 
 static uint32_t g_net_dbg_timer = 0;
 
-/* PCA9555 板载 LED（IO1_0~IO1_7）演示 */
+/* PCA9555 板载 LED（IO1_0~IO1_7）演示：全灭 -> 全亮 -> 流水灯 */
+static const uint8_t g_led_patterns[] = {
+    0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80,   /* 从左到右 */
+    0x40, 0x20, 0x10, 0x08, 0x04, 0x02, 0x01          /* 从右到左（不含两端） */
+};
 static uint32_t g_led_timer = 0;
-static uint8_t g_led_pos = 0;
+static uint8_t g_led_phase = 0;    /* 0 全灭 / 1 全亮 / 2 流水 */
+static uint8_t g_led_step = 0;     /* 流水灯当前步 */
 static uint8_t g_led_ready = 0;
+
+/* WS2812 灯效演示 */
+static uint8_t g_ws_ready = 0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -203,6 +212,16 @@ int main(void)
     printf("PCA9555 init failed (check PB6/PB7 / I2C bus)\r\n");
   }
 
+  /* 板载 WS2812（LED13~LED15）：PA3/TIM5_CH4 + DMA，经 PCA9555 IO0_6 选通板载通路 */
+  if (ws2812_init() == 0) {
+    g_ws_ready = 1;
+    ws2812_set_speed(10);
+    ws2812_set_effect(EFFECT_RAINBOW);
+    printf("WS2812 ready, LED13~LED15 rainbow\r\n");
+  } else {
+    printf("WS2812 switch failed (check PCA9555 IO0_6)\r\n");
+  }
+
   /* HTTP 服务器：访问 http://<IP>/ 打开网页，/led?state=toggle 控制 LED */
   httpd_app_init();
 
@@ -233,13 +252,30 @@ int main(void)
       net_debug_print();
     }
 
-    /* LED 交给网页控制（HttpdApp.c），这里不再自动闪烁 */
+    /* PCA9555 演示：全灭 500ms -> 全亮 500ms -> 流水灯 125ms/步 */
+    if (g_led_ready) {
+      if (g_led_phase == 0U && (now - g_led_timer >= 500U)) {
+        g_led_timer = now;
+        board_led_set_mask(0x00U);              /* 全灭 */
+        g_led_phase = 1U;
+      } else if (g_led_phase == 1U && (now - g_led_timer >= 500U)) {
+        g_led_timer = now;
+        board_led_set_mask(0xFFU);              /* 全亮 */
+        g_led_phase = 2U;
+        g_led_step = 0U;
+      } else if (g_led_phase == 2U && (now - g_led_timer >= 125U)) {
+        g_led_timer = now;
+        board_led_set_mask(g_led_patterns[g_led_step]);   /* 单颗流水 */
+        g_led_step++;
+        if (g_led_step >= (uint8_t)(sizeof(g_led_patterns) / sizeof(g_led_patterns[0]))) {
+          g_led_phase = 0U;
+        }
+      }
+    }
 
-    /* PCA9555 演示：8 颗板载 LED 依次点亮（不需要可直接删除） */
-    if (g_led_ready && (now - g_led_timer >= 500)) {
-      g_led_timer = now;
-      board_led_set_mask((uint8_t)(1U << g_led_pos));
-      g_led_pos = (uint8_t)((g_led_pos + 1U) % BOARD_LED_COUNT);
+    /* WS2812 灯效引擎：内部按 speed_ms 限速 */
+    if (g_ws_ready) {
+      ws2812_run_effect(now);
     }
 
     if (now - g_hex_send_timer >= 2000) {
