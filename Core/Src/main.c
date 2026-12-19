@@ -30,7 +30,9 @@
 #include "lan8742.h"
 #include "BoardLed.h"
 #include "Ws2812.h"
+#include "st7789.h"
 #include <stdio.h>
+#include <string.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -92,6 +94,10 @@ static uint8_t g_led_ready = 0;
 
 /* WS2812 灯效演示 */
 static uint8_t g_ws_ready = 0;
+
+/* ST7789 状态屏 */
+static uint8_t g_lcd_ready = 0;
+static uint32_t g_lcd_timer = 0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -102,6 +108,50 @@ void SystemClock_Config(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+
+/* ST7789 状态屏：静态部分（标题栏、标签、分隔线、IP），只画一次 */
+static void lcd_draw_static(void)
+{
+    extern struct netif gnetif;
+    char ip[20];
+
+    st7789_clear(ST7789_COLOR_BLACK);
+
+    /* 顶部标题栏 */
+    st7789_fill_rect(0, 0, 239, 35, ST7789_COLOR_DARKBLUE);
+    st7789_draw_string(36, 10, "STM32F407 LWIP", ST7789_COLOR_WHITE, ST7789_COLOR_DARKBLUE, 2);
+
+    /* IP 地址 */
+    st7789_draw_string(60, 48, "IP ADDRESS", ST7789_COLOR_CYAN, ST7789_COLOR_BLACK, 2);
+    snprintf(ip, sizeof(ip), "%s", ip4addr_ntoa(netif_ip4_addr(&gnetif)));
+    st7789_draw_string((uint16_t)((240U - strlen(ip) * 12U) / 2U), 78, ip,
+                       ST7789_COLOR_YELLOW, ST7789_COLOR_BLACK, 2);
+
+    /* 分隔线 */
+    st7789_draw_line(20, 112, 220, 112, ST7789_COLOR_GRAY);
+
+    /* 标签 */
+    st7789_draw_string(20, 128, "LINK:", ST7789_COLOR_CYAN, ST7789_COLOR_BLACK, 2);
+    st7789_draw_string(20, 160, "RX:", ST7789_COLOR_CYAN, ST7789_COLOR_BLACK, 2);
+    st7789_draw_string(20, 192, "TX:", ST7789_COLOR_CYAN, ST7789_COLOR_BLACK, 2);
+    st7789_draw_string(20, 224, "UP:", ST7789_COLOR_CYAN, ST7789_COLOR_BLACK, 2);
+    st7789_draw_string(184, 224, "s", ST7789_COLOR_CYAN, ST7789_COLOR_BLACK, 2);
+}
+
+/* ST7789 状态屏：动态部分，每秒刷新一次（定宽数字，不会留残影） */
+static void lcd_update_status(void)
+{
+    extern struct netif gnetif;
+
+    if (netif_is_link_up(&gnetif)) {
+        st7789_draw_string(100, 128, "UP  ", ST7789_COLOR_GREEN, ST7789_COLOR_BLACK, 2);
+    } else {
+        st7789_draw_string(100, 128, "DOWN", ST7789_COLOR_RED, ST7789_COLOR_BLACK, 2);
+    }
+    st7789_show_int(80, 160, (int32_t)g_eth_rx_frames, 8, ST7789_COLOR_WHITE, ST7789_COLOR_BLACK, 2);
+    st7789_show_int(80, 192, (int32_t)g_eth_tx_frames, 8, ST7789_COLOR_WHITE, ST7789_COLOR_BLACK, 2);
+    st7789_show_int(80, 224, (int32_t)(HAL_GetTick() / 1000U), 8, ST7789_COLOR_WHITE, ST7789_COLOR_BLACK, 2);
+}
 
 /* TCP Client 接收回调：在这里解析收到的命令/数据 */
 static void on_client_rx(const uint8_t *data, uint16_t len)
@@ -222,6 +272,16 @@ int main(void)
     printf("WS2812 switch failed (check PCA9555 IO0_6)\r\n");
   }
 
+  /* ST7789 2.0寸屏幕（SPI1 + DMA2）：状态屏 */
+  if (st7789_init() == 0) {
+    lcd_draw_static();
+    lcd_update_status();
+    g_lcd_ready = 1;
+    printf("ST7789 ready\r\n");
+  } else {
+    printf("ST7789 init failed\r\n");
+  }
+
   /* HTTP 服务器：访问 http://<IP>/ 打开网页，/led?state=toggle 控制 LED */
   httpd_app_init();
 
@@ -276,6 +336,12 @@ int main(void)
     /* WS2812 灯效引擎：内部按 speed_ms 限速 */
     if (g_ws_ready) {
       ws2812_run_effect(now);
+    }
+
+    /* 屏幕状态每秒刷新 */
+    if (g_lcd_ready && (now - g_lcd_timer >= 1000U)) {
+      g_lcd_timer = now;
+      lcd_update_status();
     }
 
     if (now - g_hex_send_timer >= 2000) {
