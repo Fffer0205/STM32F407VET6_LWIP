@@ -190,6 +190,18 @@ uint16_t st7789_width(void);
 /** @brief 当前方向下的屏幕高度（像素） */
 uint16_t st7789_height(void);
 
+/**
+ * @brief  打开背光（PB8 输出低电平）
+ * @note   只控制背光，不影响 LCD 显存内容与 SPI 状态
+ */
+void st7789_backlight_on(void);
+
+/**
+ * @brief  关闭背光（PB8 输出高电平）
+ * @note   只关背光，ST7789 仍上电并保留显存内容；再次开背光即可恢复显示
+ */
+void st7789_backlight_off(void);
+
 /** @brief 综合演示：文本、数值、进度条、色块 @note 阻塞数秒 */
 void st7789_demo(void);
 

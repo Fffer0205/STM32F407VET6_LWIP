@@ -32,6 +32,7 @@
 #include "Ws2812.h"
 #include "st7789.h"
 #include "aht20.h"
+#include "ft6x36.h"
 #include <stdio.h>
 #include <string.h>
 /* USER CODE END Includes */
@@ -99,6 +100,15 @@ static uint8_t g_ws_ready = 0;
 /* ST7789 状态屏 */
 static uint8_t g_lcd_ready = 0;
 static uint32_t g_lcd_timer = 0;
+
+/* 触摸唤醒背光（FT6x36，PD10/PE13 软件 I2C） */
+#define SCREEN_IDLE_OFF_MS   10000U   /* 无触摸后自动熄屏的时间，单位 ms */
+#define TOUCH_POLL_MS        50U      /* 触摸轮询周期，单位 ms */
+static uint8_t g_touch_ready = 0;
+static uint8_t g_screen_on = 1;       /* 背光状态：1 亮 / 0 灭 */
+static uint8_t g_touch_was_down = 0;  /* 上一次轮询是否处于按下，仅用于串口打印边沿 */
+static uint32_t g_touch_timer = 0;
+static uint32_t g_screen_active_timer = 0;  /* 最近一次触摸时间，用于无操作熄屏 */
 
 /* AHT20-F 温湿度传感器（PB6/PB7 软件 I2C，地址 0x38） */
 static aht20_data_t g_aht_data = {0.0f, 0.0f};
@@ -316,9 +326,21 @@ int main(void)
     lcd_draw_static();
     lcd_update_status();
     g_lcd_ready = 1;
+    g_screen_active_timer = HAL_GetTick();
     printf("ST7789 ready\r\n");
   } else {
     printf("ST7789 init failed\r\n");
+  }
+
+  /* 电容触摸屏（FT6x36，PD10/PE13 软件 I2C）：触摸唤醒背光 */
+  if (g_lcd_ready) {
+    uint8_t touch_id = 0U;
+    if (ft6x36_init() == FT6X36_OK) {
+      g_touch_ready = 1;
+      printf("FT6x36 ready, chip id=0x%02X\r\n", (ft6x36_read_id(&touch_id) == FT6X36_OK) ? touch_id : 0U);
+    } else {
+      printf("FT6x36 init failed (check touch FPC / I2C)\r\n");
+    }
   }
 
   /* HTTP 服务器：访问 http://<IP>/ 打开网页，/led?state=toggle 控制 LED */
@@ -377,8 +399,36 @@ int main(void)
       ws2812_run_effect(now);
     }
 
-    /* 屏幕状态每秒刷新 */
-    if (g_lcd_ready && (now - g_lcd_timer >= 1000U)) {
+    /* 触摸唤醒背光：触摸立即点亮并刷新；无触摸超时自动熄屏 */
+    if (g_lcd_ready && (now - g_touch_timer >= TOUCH_POLL_MS)) {
+      g_touch_timer = now;
+      if (g_touch_ready) {
+        ft6x36_touch_t t;
+        int ret = ft6x36_read(&t);
+        if (ret > 0) {
+          g_screen_active_timer = now;
+          if (!g_touch_was_down) {
+            g_touch_was_down = 1;
+            printf("Touch: x=%u y=%u evt=%u\r\n", t.x, t.y, t.event);
+          }
+          if (!g_screen_on) {
+            g_screen_on = 1;
+            st7789_backlight_on();
+            lcd_update_status();
+            g_lcd_timer = now;
+          }
+        } else {
+          g_touch_was_down = 0;
+        }
+      }
+      if (g_screen_on && (now - g_screen_active_timer >= SCREEN_IDLE_OFF_MS)) {
+        g_screen_on = 0;
+        st7789_backlight_off();
+      }
+    }
+
+    /* 屏幕状态每秒刷新（熄屏期间不刷屏，省电也省 SPI 带宽） */
+    if (g_lcd_ready && g_screen_on && (now - g_lcd_timer >= 1000U)) {
       g_lcd_timer = now;
       lcd_update_status();
     }

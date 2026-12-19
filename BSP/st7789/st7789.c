@@ -308,6 +308,10 @@ int st7789_init(void)
 uint16_t st7789_width(void) { return s_lcd.width; }
 /** @brief 获取当前高度 */
 uint16_t st7789_height(void) { return s_lcd.height; }
+/** @brief 打开背光 */
+void st7789_backlight_on(void) { st7789_port_backlight_on(); }
+/** @brief 关闭背光 */
+void st7789_backlight_off(void) { st7789_port_backlight_off(); }
 
 /*=================== 字符/图形逻辑 ===================*/
 /** @brief 显示单个 ASCII 字符（5x7 字库，可放大 1~4 倍） */
