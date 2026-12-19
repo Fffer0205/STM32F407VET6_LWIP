@@ -28,6 +28,7 @@
 #include "TcpServer.h"
 #include "HttpdApp.h"
 #include "lan8742.h"
+#include "BoardLed.h"
 #include <stdio.h>
 /* USER CODE END Includes */
 
@@ -77,6 +78,11 @@ extern volatile uint32_t g_eth_tx_ok_len[ETH_TX_DESC_CNT];
 extern ETH_DMADescTypeDef DMARxDscrTab[ETH_RX_DESC_CNT]; /* ethernetif.c：RX DMA 描述符 */
 
 static uint32_t g_net_dbg_timer = 0;
+
+/* PCA9555 板载 LED（IO1_0~IO1_7）演示 */
+static uint32_t g_led_timer = 0;
+static uint8_t g_led_pos = 0;
+static uint8_t g_led_ready = 0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -189,6 +195,14 @@ int main(void)
   printf("  IP: %s\r\n", ip4addr_ntoa(netif_ip4_addr(&gnetif)));
   printf("========================================\r\n\r\n");
 
+  /* PCA9555 板载 LED 初始化（PB6/PB7 软件 I2C，地址 0x20） */
+  if (board_led_init() == 0) {
+    g_led_ready = 1;
+    printf("PCA9555 ready, onboard LEDs on IO1_0~IO1_7\r\n");
+  } else {
+    printf("PCA9555 init failed (check PB6/PB7 / I2C bus)\r\n");
+  }
+
   /* HTTP 服务器：访问 http://<IP>/ 打开网页，/led?state=toggle 控制 LED */
   httpd_app_init();
 
@@ -220,6 +234,13 @@ int main(void)
     }
 
     /* LED 交给网页控制（HttpdApp.c），这里不再自动闪烁 */
+
+    /* PCA9555 演示：8 颗板载 LED 依次点亮（不需要可直接删除） */
+    if (g_led_ready && (now - g_led_timer >= 500)) {
+      g_led_timer = now;
+      board_led_set_mask((uint8_t)(1U << g_led_pos));
+      g_led_pos = (uint8_t)((g_led_pos + 1U) % BOARD_LED_COUNT);
+    }
 
     if (now - g_hex_send_timer >= 2000) {
       g_hex_send_timer = now;
