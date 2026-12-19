@@ -31,6 +31,7 @@
 #include "BoardLed.h"
 #include "Ws2812.h"
 #include "st7789.h"
+#include "aht20.h"
 #include <stdio.h>
 #include <string.h>
 /* USER CODE END Includes */
@@ -98,6 +99,11 @@ static uint8_t g_ws_ready = 0;
 /* ST7789 状态屏 */
 static uint8_t g_lcd_ready = 0;
 static uint32_t g_lcd_timer = 0;
+
+/* AHT20-F 温湿度传感器（PB6/PB7 软件 I2C，地址 0x38） */
+static aht20_data_t g_aht_data = {0.0f, 0.0f};
+static uint8_t g_aht_ready = 0;
+static uint8_t g_aht_ok = 0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -136,6 +142,13 @@ static void lcd_draw_static(void)
     st7789_draw_string(20, 192, "TX:", ST7789_COLOR_CYAN, ST7789_COLOR_BLACK, 2);
     st7789_draw_string(20, 224, "UP:", ST7789_COLOR_CYAN, ST7789_COLOR_BLACK, 2);
     st7789_draw_string(184, 224, "s", ST7789_COLOR_CYAN, ST7789_COLOR_BLACK, 2);
+
+    /* 温湿度区 */
+    st7789_draw_line(20, 252, 220, 252, ST7789_COLOR_GRAY);
+    st7789_draw_string(20, 262, "TEMP:", ST7789_COLOR_CYAN, ST7789_COLOR_BLACK, 2);
+    st7789_draw_string(164, 262, "C", ST7789_COLOR_CYAN, ST7789_COLOR_BLACK, 2);
+    st7789_draw_string(20, 292, "HUMI:", ST7789_COLOR_CYAN, ST7789_COLOR_BLACK, 2);
+    st7789_draw_string(164, 292, "%", ST7789_COLOR_CYAN, ST7789_COLOR_BLACK, 2);
 }
 
 /* ST7789 状态屏：动态部分，每秒刷新一次（定宽数字，不会留残影） */
@@ -151,6 +164,24 @@ static void lcd_update_status(void)
     st7789_show_int(80, 160, (int32_t)g_eth_rx_frames, 8, ST7789_COLOR_WHITE, ST7789_COLOR_BLACK, 2);
     st7789_show_int(80, 192, (int32_t)g_eth_tx_frames, 8, ST7789_COLOR_WHITE, ST7789_COLOR_BLACK, 2);
     st7789_show_int(80, 224, (int32_t)(HAL_GetTick() / 1000U), 8, ST7789_COLOR_WHITE, ST7789_COLOR_BLACK, 2);
+
+    /* AHT20 测量并显示温湿度（失败显示 "--.-"） */
+    if (g_aht_ready) {
+        aht20_data_t d;
+        if (aht20_read(&d) == AHT20_OK) {
+            g_aht_data = d;
+            g_aht_ok = 1U;
+        } else {
+            g_aht_ok = 0U;
+        }
+    }
+    if (g_aht_ok) {
+        st7789_show_float(92, 262, g_aht_data.temperature, 2, 1, ST7789_COLOR_ORANGE, ST7789_COLOR_BLACK, 2);
+        st7789_show_float(92, 292, g_aht_data.humidity, 2, 1, ST7789_COLOR_LIGHTBLUE, ST7789_COLOR_BLACK, 2);
+    } else {
+        st7789_draw_string(92, 262, "--.-", ST7789_COLOR_RED, ST7789_COLOR_BLACK, 2);
+        st7789_draw_string(92, 292, "--.-", ST7789_COLOR_RED, ST7789_COLOR_BLACK, 2);
+    }
 }
 
 /* TCP Client 接收回调：在这里解析收到的命令/数据 */
@@ -270,6 +301,14 @@ int main(void)
     printf("WS2812 ready, LED13~LED15 rainbow\r\n");
   } else {
     printf("WS2812 switch failed (check PCA9555 IO0_6)\r\n");
+  }
+
+  /* AHT20-F 温湿度传感器（与 PCA9555 共用 PB6/PB7 软件 I2C，地址 0x38） */
+  if (aht20_init() == AHT20_OK) {
+    g_aht_ready = 1;
+    printf("AHT20 ready\r\n");
+  } else {
+    printf("AHT20 init failed (check wiring / I2C bus)\r\n");
   }
 
   /* ST7789 2.0寸屏幕（SPI1 + DMA2）：状态屏 */
