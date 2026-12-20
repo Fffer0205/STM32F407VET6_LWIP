@@ -116,6 +116,13 @@
 #define LWIP_HTTPD_SSI 1
 #endif
 
+/* SSI 标签本身不发送给浏览器，只发送替换内容。
+ * 默认值为 1（标签会原样带回），页面里用 fetch 读取 /data.shtml 时
+ * 会把 <!--#temp--> 当成正文显示出来。 */
+#ifndef LWIP_HTTPD_SSI_INCLUDE_TAG
+#define LWIP_HTTPD_SSI_INCLUDE_TAG 0
+#endif
+
 /* HTTP 服务需要比纯 TCP 收发更大的内存窗口（参考 ST 官方 HTTP Server 例程） */
 #define MEM_SIZE                        (10 * 1024)
 #define TCP_MSS                         (1500 - 40)

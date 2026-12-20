@@ -111,9 +111,11 @@ static uint32_t g_touch_timer = 0;
 static uint32_t g_screen_active_timer = 0;  /* 最近一次触摸时间，用于无操作熄屏 */
 
 /* AHT20-F 温湿度传感器（PB6/PB7 软件 I2C，地址 0x38） */
+#define AHT20_POLL_MS   2000U   /* 温湿度采样周期，单位 ms */
 static aht20_data_t g_aht_data = {0.0f, 0.0f};
 static uint8_t g_aht_ready = 0;
 static uint8_t g_aht_ok = 0;
+static uint32_t g_aht_timer = 0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -175,16 +177,7 @@ static void lcd_update_status(void)
     st7789_show_int(80, 192, (int32_t)g_eth_tx_frames, 8, ST7789_COLOR_WHITE, ST7789_COLOR_BLACK, 2);
     st7789_show_int(80, 224, (int32_t)(HAL_GetTick() / 1000U), 8, ST7789_COLOR_WHITE, ST7789_COLOR_BLACK, 2);
 
-    /* AHT20 测量并显示温湿度（失败显示 "--.-"） */
-    if (g_aht_ready) {
-        aht20_data_t d;
-        if (aht20_read(&d) == AHT20_OK) {
-            g_aht_data = d;
-            g_aht_ok = 1U;
-        } else {
-            g_aht_ok = 0U;
-        }
-    }
+    /* 显示主循环采样好的温湿度（失败显示 "--.-"） */
     if (g_aht_ok) {
         st7789_show_float(92, 262, g_aht_data.temperature, 2, 1, ST7789_COLOR_ORANGE, ST7789_COLOR_BLACK, 2);
         st7789_show_float(92, 292, g_aht_data.humidity, 2, 1, ST7789_COLOR_LIGHTBLUE, ST7789_COLOR_BLACK, 2);
@@ -317,6 +310,12 @@ int main(void)
   if (aht20_init() == AHT20_OK) {
     g_aht_ready = 1;
     printf("AHT20 ready\r\n");
+    /* 上电先测一次，网页和屏幕尽快有数据 */
+    if (aht20_read(&g_aht_data) == AHT20_OK) {
+      g_aht_ok = 1U;
+      g_aht_timer = HAL_GetTick();
+      httpd_app_update_sensor(g_aht_data.temperature, g_aht_data.humidity, g_aht_timer, 1U);
+    }
   } else {
     printf("AHT20 init failed (check wiring / I2C bus)\r\n");
   }
@@ -424,6 +423,20 @@ int main(void)
       if (g_screen_on && (now - g_screen_active_timer >= SCREEN_IDLE_OFF_MS)) {
         g_screen_on = 0;
         st7789_backlight_off();
+      }
+    }
+
+    /* AHT20 温湿度周期采样，结果同时供 LCD 和网页使用（独立于熄屏状态） */
+    if (g_aht_ready && (now - g_aht_timer >= AHT20_POLL_MS)) {
+      g_aht_timer = now;
+      aht20_data_t d;
+      if (aht20_read(&d) == AHT20_OK) {
+        g_aht_data = d;
+        g_aht_ok = 1U;
+        httpd_app_update_sensor(d.temperature, d.humidity, now, 1U);
+      } else {
+        g_aht_ok = 0U;
+        httpd_app_update_sensor(g_aht_data.temperature, g_aht_data.humidity, now, 0U);
       }
     }
 
